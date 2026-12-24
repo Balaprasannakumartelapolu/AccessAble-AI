@@ -11,6 +11,30 @@ import "./App.css";
 
 const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
+async function fetchWithTimeout(url, options = {}, timeoutMs = 150000) {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error("The server took too long to respond. Please try again.");
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+async function readApiResponse(response) {
+  const raw = await response.text();
+  try {
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    throw new Error(`The server returned an unreadable response (HTTP ${response.status}).`);
+  }
+}
+
 function App() {
   const [activeTab, setActiveTab] = useState("home");
   const [dark, setDark] = useState(false);
@@ -107,6 +131,7 @@ function App() {
   const [projectRepairMessage, setProjectRepairMessage] = useState("");
   const [downloadingRepairedProject, setDownloadingRepairedProject] = useState(false);
   const [repairedCopyReady, setRepairedCopyReady] = useState(false);
+  const [applyingProjectRepair, setApplyingProjectRepair] = useState(null);
 
   // AI analysis states
   const [analyzingIssue, setAnalyzingIssue] = useState(null);
@@ -274,20 +299,28 @@ function App() {
     const analysis = aiAnalyses[issue.id];
     const node = issue.nodes?.[0];
 
+    if (applyingProjectRepair !== null) return;
+
     if (repairStatuses[issue.id] !== "approved") {
       setProjectRepairMessage("Approve this proposed repair before applying it.");
       return;
     }
-    if (!analysis?.after_code || !node?.filePath || !node?.html) {
-      setProjectRepairMessage("The repair is missing an exact source element or file path.");
+    if (!projectResult?.project_id || !analysis?.after_code || !node?.filePath || !node?.html) {
+      setProjectRepairMessage("Repair details are incomplete. Please inspect the uploaded project and run Gemini analysis again.");
       return;
     }
 
     let replacement = analysis.after_code.trim();
-    replacement = replacement.replace(/^```(?:html|jsx|tsx|xml)?\s*/i, "").replace(/\s*```$/, "");
+    replacement = replacement
+      .replace(/^```(?:html|jsx|tsx|xml)?\s*/i, "")
+      .replace(/\s*```$/, "");
+
+    setApplyingProjectRepair(issue.id);
+    setProjectRepairMessage("Applying the approved repair to a separate project copy...");
 
     try {
-      const response = await fetch(API_BASE_URL + "/api/project/repair", {
+      // First request: apply the approved source change.
+      const response = await fetchWithTimeout(API_BASE_URL + "/api/project/repair", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -299,39 +332,51 @@ function App() {
           approved: true
         })
       });
+      const data = await readApiResponse(response);
+      if (!response.ok) throw new Error(data.detail || `Repair request failed (HTTP ${response.status}).`);
+      if (!data.changed) throw new Error("The server did not confirm that the source file changed.");
 
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.detail || "Repair could not be applied.");
-      if (!data.changed) throw new Error("The backend did not confirm a real source-code change.");
+      setProjectRepairMessage("Repair applied. Running validation on the repaired copy...");
 
-      setProjectRepairMessage(data.message);
-      const validationResponse = await fetch(API_BASE_URL + "/api/project/validate", {
+      // Second request: validate the repaired copy.
+      const validationResponse = await fetchWithTimeout(API_BASE_URL + "/api/project/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: projectResult.project_id })
       });
-      const validationData = await validationResponse.json();
+      const validationData = await readApiResponse(validationResponse);
       if (!validationResponse.ok) {
-        throw new Error(validationData.detail || "Repair applied, but validation failed.");
+        throw new Error(validationData.detail || `Repair was applied, but validation failed (HTTP ${validationResponse.status}).`);
       }
-      setProjectScanResult(validationData);
+
+      // Preserve the first inspection as the baseline for before/after comparison.
       setOriginalProjectSummary(prev => prev || projectScanResult?.summary || null);
+      setProjectScanResult(validationData);
       setRepairedCopyReady(true);
+
       const repairRecord = {
         id: `${Date.now()}-${issue.id}`,
         date: new Date().toISOString(),
         projectId: projectResult.project_id,
-        file: data.file_path,
+        file: data.changed_file || data.file_path || node.filePath,
         issueId: issue.id,
-        beforeIssueCount: data.before_issue_count,
-        afterIssueCount: data.after_issue_count,
+        beforeIssueCount: data.before_issue_count ?? null,
+        afterIssueCount: data.after_issue_count ?? null,
         remainingIssues: validationData.summary?.violations ?? null,
         status: "Validated"
       };
       setProjectHistory(prev => [repairRecord, ...prev]);
-      setProjectRepairMessage(`Repair applied to ${data.file_path}. Issue count in that file: ${data.before_issue_count} â†’ ${data.after_issue_count}. Repaired copy rescanned.`);
+      setRepairStatuses(prev => ({ ...prev, [issue.id]: "verified" }));
+      setProjectRepairMessage(
+        `Repair validated for ${repairRecord.file}. ` +
+        `${validationData.summary?.violations ?? "Unknown"} issue(s) remain in the static HTML audit.`
+      );
     } catch (error) {
-      setProjectRepairMessage(error.message || "Unable to apply or validate the repair.");
+      console.error("Project repair/validation failed:", error);
+      setRepairStatuses(prev => ({ ...prev, [issue.id]: "failed" }));
+      setProjectRepairMessage(error.message || "Unable to apply or validate the repair. Check the backend logs and try again.");
+    } finally {
+      setApplyingProjectRepair(null);
     }
   }
 
@@ -767,7 +812,7 @@ function App() {
                         type="button"
                         onClick={() => verifyRepair(issue)}
                       >
-                        <ShieldCheck size={17} /> I Applied the Fix â€” Verify
+                        <ShieldCheck size={17} /> I Applied the Fix — Verify
                       </button>
                     </div>
                   </div>
@@ -1159,7 +1204,7 @@ function App() {
                                 <div className="stat-card"><strong>{originalProjectSummary.violations}</strong><span>Issues before</span></div>
                                 <div className="stat-card"><strong>{projectScanResult.summary.violations}</strong><span>Issues after</span></div>
                                 <div className="stat-card"><strong>{Math.max(0, originalProjectSummary.violations - projectScanResult.summary.violations)}</strong><span>Issues reduced</span></div>
-                                <div className="stat-card"><strong>{originalProjectSummary.score} â†’ {projectScanResult.summary.score}</strong><span>Heuristic score change</span></div>
+                                <div className="stat-card"><strong>{originalProjectSummary.score} → {projectScanResult.summary.score}</strong><span>Heuristic score change</span></div>
                               </div>
                               <p role="status">{projectScanResult.summary.violations === 0 ? "No issues detected by the static HTML audit after repair." : "Some issues remain. Review the findings below."}</p>
                               <p className="helper-text">The score is a project-specific heuristic, not a WCAG certification. This audit checks static HTML only.</p>
@@ -1228,9 +1273,10 @@ function App() {
                                         type="button"
                                         className="secondary-button"
                                         onClick={() => applyProjectRepair(issue)}
-                                        disabled={repairStatuses[issue.id] !== "approved"}
+                                        disabled={repairStatuses[issue.id] !== "approved" || applyingProjectRepair !== null}
                                       >
-                                        <ShieldCheck size={16} /> Apply to Repaired Copy
+                                        <ShieldCheck size={16} />
+                                        {applyingProjectRepair === issue.id ? "Applying and validating..." : repairStatuses[issue.id] === "verified" ? "Repair validated" : "Apply to Repaired Copy"}
                                       </button>
                                     </div>
                                   </div>
@@ -1299,30 +1345,32 @@ function App() {
                 {[
                   {
                     icon: Globe,
-                    title: "Websites scanned",
+                    title: "Live websites scanned",
                     value: scanHistory.length,
                     color: "purple"
                   },
                   {
                     icon: AlertTriangle,
-                    title: "Issues detected",
+                    title: "Live-site issues detected",
                     value: scanHistory.reduce(
-                      (total, scan) => total + scan.summary.violations, 0
+                      (total, scan) => total + (scan.summary?.violations ?? 0), 0
                     ),
                     color: "orange"
                   },
                   {
                     icon: CheckCircle2,
-                    title: "Repairs verified",
-                    value: Object.values(repairStatuses).filter(status => status === "verified").length,
+                    title: "Project repairs validated",
+                    value: projectHistory.filter(item => item.status === "Validated").length,
                     color: "green"
                   },
                   {
                     icon: ShieldCheck,
                     title: "Latest accessibility score",
-                    value: scanHistory.length
-                      ? scanHistory[scanHistory.length - 1].summary.score
-                      : "â€”",
+                    value: projectScanResult?.summary?.score ?? (
+                      scanHistory.length
+                        ? scanHistory[scanHistory.length - 1].summary?.score ?? "—"
+                        : "—"
+                    ),
                     color: "blue"
                   }
                 ].map(stat => (
@@ -1573,13 +1621,13 @@ function App() {
               ) : (
                 <div style={{ overflowX: "auto" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
-                    <thead><tr><th>Date</th><th>File</th><th>Issue</th><th>Before â†’ After</th><th>Status</th></tr></thead>
+                    <thead><tr><th>Date</th><th>File</th><th>Issue</th><th>Before → After</th><th>Status</th></tr></thead>
                     <tbody>{projectHistory.map(item => (
                       <tr key={item.id}>
                         <td>{new Date(item.date).toLocaleString()}</td>
                         <td>{item.file}</td>
                         <td>{item.issueId}</td>
-                        <td>{item.beforeIssueCount} â†’ {item.afterIssueCount}</td>
+                        <td>{item.beforeIssueCount} → {item.afterIssueCount}</td>
                         <td>{item.status}</td>
                       </tr>
                     ))}</tbody>
@@ -1592,7 +1640,7 @@ function App() {
               <h3>Website scan history</h3>
               {scanHistory.length === 0 ? <p>No website scans recorded in this browser session yet.</p> : (
                 <ul>{scanHistory.map((item, index) => (
-                  <li key={`${item.url}-${index}`}>{item.url} â€” {item.summary?.violations ?? "N/A"} violations, score {item.summary?.score ?? "N/A"}</li>
+                  <li key={`${item.url}-${index}`}>{item.url} — {item.summary?.violations ?? "N/A"} violations, score {item.summary?.score ?? "N/A"}</li>
                 ))}</ul>
               )}
             </div>
