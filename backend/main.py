@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from google import genai
 from pydantic import BaseModel, HttpUrl, Field
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, Error as PlaywrightError
 
 
 # --------------------------------------------------
@@ -449,6 +449,8 @@ async def scan_website(request: ScanRequest):
         )
 
     browser = None
+    context = None
+    page = None
 
     try:
 
@@ -474,22 +476,28 @@ async def scan_website(request: ScanRequest):
 
             # Validate outgoing HTTP requests.
             async def protect_request(route):
+                """
+                Validate outgoing requests.
 
-                request_url = route.request.url
+                Playwright may still have route callbacks in flight while the
+                page is shutting down. Ignore Playwright transport errors in
+                that narrow case so cleanup does not emit unhandled errors.
+                """
+                try:
+                    request_url = route.request.url
 
-                if request_url.startswith(
-                    ("http://", "https://")
-                ):
+                    if request_url.startswith(("http://", "https://")):
+                        try:
+                            validate_public_url(request_url)
+                        except ValueError:
+                            await route.abort()
+                            return
 
-                    try:
-                        validate_public_url(request_url)
-                        await route.continue_()
-
-                    except ValueError:
-                        await route.abort()
-
-                else:
                     await route.continue_()
+
+                except PlaywrightError:
+                    # The page/context/browser may already be closing.
+                    return
 
             await page.route(
                 "**/*",
@@ -664,9 +672,26 @@ async def scan_website(request: ScanRequest):
         )
 
     finally:
+        # Remove interception handlers before closing the browser. The
+        # ignoreErrors mode prevents callbacks still in flight from emitting
+        # TargetClosedError during normal browser shutdown.
+        if page:
+            try:
+                await page.unroute_all(behavior="ignoreErrors")
+            except PlaywrightError:
+                pass
+
+        if context:
+            try:
+                await context.close()
+            except PlaywrightError:
+                pass
 
         if browser:
-            await browser.close()
+            try:
+                await browser.close()
+            except PlaywrightError:
+                pass
 
 
 # --------------------------------------------------

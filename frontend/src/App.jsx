@@ -1,4 +1,4 @@
-
+﻿
 import { useState } from "react";
 import {
   Accessibility, ScanSearch, FileText, Workflow,
@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import "./App.css";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || API_BASE_URL + "";
+const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
 
 function App() {
   const [activeTab, setActiveTab] = useState("home");
@@ -21,6 +21,80 @@ function App() {
   const [scanResult, setScanResult] = useState(null);
   const [scanHistory, setScanHistory] = useState([]);
   const [projectHistory, setProjectHistory] = useState([]);
+  const [missionUrl, setMissionUrl] = useState("");
+  const [missionRunning, setMissionRunning] = useState(false);
+  const [missionSteps, setMissionSteps] = useState([]);
+  const [missionSummary, setMissionSummary] = useState(null);
+  const [missionAnalyses, setMissionAnalyses] = useState([]);
+
+  async function runAgentMission(e) {
+    e.preventDefault();
+    if (!missionUrl.trim()) return;
+    setMissionRunning(true);
+    setMissionSummary(null);
+    setMissionAnalyses([]);
+    setMissionSteps([
+      { name: "Discovery Agent", detail: "Connecting to the target website with an isolated browser session.", status: "running" }
+    ]);
+    const updateStep = (name, detail, status = "done") =>
+      setMissionSteps(prev => {
+        const existing = prev.findIndex(step => step.name === name);
+        const next = [...prev];
+        const item = { name, detail, status };
+        if (existing >= 0) next[existing] = item;
+        else next.push(item);
+        return next;
+      });
+    try {
+      const scanResponse = await fetch(API_BASE_URL + "/api/scan", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: missionUrl.trim() })
+      });
+      const scan = await scanResponse.json();
+      if (!scanResponse.ok) throw new Error(scan.detail || "Discovery scan failed");
+      if (scan.status === "blocked") {
+        updateStep("Discovery Agent", scan.message || "The website blocked automated inspection.", "error");
+        throw new Error(scan.message || "The website could not be inspected.");
+      }
+      updateStep("Discovery Agent", `Browser loaded ${scan.pageTitle || scan.url} and collected page evidence.`);
+      const violations = Array.isArray(scan.violations) ? scan.violations : [];
+      const affected = scan.summary?.affectedElements ?? 0;
+      updateStep("Audit Agent", `axe-core identified ${violations.length} violation types affecting ${affected} elements.`);
+      let completed = [];
+      if (violations.length) {
+        updateStep("Reasoning Agent", "Gemini is investigating the highest-impact findings.", "running");
+        const priority = [...violations].sort((a, b) => {
+          const rank = { critical: 4, serious: 3, moderate: 2, minor: 1 };
+          return (rank[(b.impact || "").toLowerCase()] || 0) - (rank[(a.impact || "").toLowerCase()] || 0);
+        }).slice(0, 3);
+        for (const violation of priority) {
+          const response = await fetch(API_BASE_URL + "/api/analyze", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ violation })
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || `Gemini analysis failed for ${violation.id}`);
+          if (!result.success || !result.analysis) throw new Error(`Gemini returned no usable analysis for ${violation.id}`);
+          completed.push({ violation, analysis: result.analysis });
+        }
+        setMissionAnalyses(completed);
+        updateStep("Reasoning Agent", `Gemini completed root-cause analysis and WCAG mapping for ${completed.length} priority findings.`);
+      } else {
+        updateStep("Reasoning Agent", "No violations were returned by axe-core; no AI analysis was needed.");
+      }
+      updateStep("Repair Planner", "Generated a prioritised, reviewable repair queue. No source files or external websites were changed.");
+      updateStep("Human Approval Gate", "A person must approve each proposed source-code change before it can be applied to an uploaded project.");
+      updateStep("Validation Agent", "Waiting for an approved project repair. A fresh validation scan runs after the change is applied.", "pending");
+      setMissionSummary({ scan, analysed: completed.length });
+      setScanResult(scan);
+      setScanHistory(prev => [{ url: scan.url, summary: scan.summary }, ...prev]);
+    } catch (error) {
+      updateStep("Mission status", error.message || "Mission failed", "error");
+    } finally {
+      setMissionRunning(false);
+    }
+  }
+
 
   // PROJECT ZIP UPLOAD STATES
   const [projectFile, setProjectFile] = useState(null);
@@ -45,7 +119,7 @@ function App() {
   const navigation = [
     { id: "home", label: "Home", icon: Workflow },
     { id: "scan", label: "Scan Website", icon: ScanSearch },
-    { id: "agents", label: "AI Agents", icon: BrainCircuit },
+    { id: "agents", label: "Agent Command", icon: BrainCircuit },
     { id: "reports", label: "Reports", icon: FileText },
   ];
 
@@ -255,7 +329,7 @@ function App() {
         status: "Validated"
       };
       setProjectHistory(prev => [repairRecord, ...prev]);
-      setProjectRepairMessage(`Repair applied to ${data.file_path}. Issue count in that file: ${data.before_issue_count} → ${data.after_issue_count}. Repaired copy rescanned.`);
+      setProjectRepairMessage(`Repair applied to ${data.file_path}. Issue count in that file: ${data.before_issue_count} â†’ ${data.after_issue_count}. Repaired copy rescanned.`);
     } catch (error) {
       setProjectRepairMessage(error.message || "Unable to apply or validate the repair.");
     }
@@ -693,7 +767,7 @@ function App() {
                         type="button"
                         onClick={() => verifyRepair(issue)}
                       >
-                        <ShieldCheck size={17} /> I Applied the Fix — Verify
+                        <ShieldCheck size={17} /> I Applied the Fix â€” Verify
                       </button>
                     </div>
                   </div>
@@ -1085,7 +1159,7 @@ function App() {
                                 <div className="stat-card"><strong>{originalProjectSummary.violations}</strong><span>Issues before</span></div>
                                 <div className="stat-card"><strong>{projectScanResult.summary.violations}</strong><span>Issues after</span></div>
                                 <div className="stat-card"><strong>{Math.max(0, originalProjectSummary.violations - projectScanResult.summary.violations)}</strong><span>Issues reduced</span></div>
-                                <div className="stat-card"><strong>{originalProjectSummary.score} → {projectScanResult.summary.score}</strong><span>Heuristic score change</span></div>
+                                <div className="stat-card"><strong>{originalProjectSummary.score} â†’ {projectScanResult.summary.score}</strong><span>Heuristic score change</span></div>
                               </div>
                               <p role="status">{projectScanResult.summary.violations === 0 ? "No issues detected by the static HTML audit after repair." : "Some issues remain. Review the findings below."}</p>
                               <p className="helper-text">The score is a project-specific heuristic, not a WCAG certification. This audit checks static HTML only.</p>
@@ -1248,7 +1322,7 @@ function App() {
                     title: "Latest accessibility score",
                     value: scanHistory.length
                       ? scanHistory[scanHistory.length - 1].summary.score
-                      : "—",
+                      : "â€”",
                     color: "blue"
                   }
                 ].map(stat => (
@@ -1353,45 +1427,116 @@ function App() {
           </section>
         )}
 
-        {/* AI AGENTS PAGE */}
+        {/* AI AGENT COMMAND CENTRE */}
         {activeTab === "agents" && (
-          <section className="page-section">
-
-            <span className="section-kicker">AUTONOMOUS WORKFLOW</span>
-
-            <h1>AI Agent Centre</h1>
-
-            <p>
-              Meet the specialised agents responsible for accessibility
-              analysis and repair.
-            </p>
-
-            <div className="agent-grid">
-              {[
-                ["01", "Website Inspection Agent", "Inspects page structure, elements and interactions.", Globe],
-                ["02", "Accessibility Audit Agent", "Identifies WCAG-related accessibility violations.", ScanSearch],
-                ["03", "Root Cause Analysis Agent", "Investigates the causes of detected issues.", BrainCircuit],
-                ["04", "Autonomous Repair Agent", "Generates targeted accessibility code patches.", Code2],
-                ["05", "Validation Agent", "Rescans and tests proposed improvements.", ShieldCheck]
-              ].map(([num, title, desc, Icon]) => (
-                <div className="agent-card" key={num}>
-
-                  <div className="agent-top">
-                    <span>{num}</span>
-                    <Icon size={25} />
-                  </div>
-
-                  <h3>{title}</h3>
-                  <p>{desc}</p>
-
-                  <span className="agent-status">
-                    {num === "03" ? "Connected to Gemini AI" : "Ready for integration"}
-                  </span>
-
-                </div>
-              ))}
+          <section className="page-section command-page">
+            <div className="command-hero">
+              <div>
+                <span className="section-kicker">ACCESSABLE AI Â· MULTI-AGENT ORCHESTRATION</span>
+                <h1>Agent <span>Command Centre</span></h1>
+                <p>Launch a coordinated accessibility mission. The discovery agent scans a live page, the audit agent organises findings, Gemini investigates priority violations, and the planner prepares human-reviewed repair actions.</p>
+              </div>
+              <div className="command-orbit"><div className="orbit-ring"></div><div className="orbit-core"><BrainCircuit size={36}/></div><i className="orbit-dot dot-a"></i><i className="orbit-dot dot-b"></i><i className="orbit-dot dot-c"></i></div>
             </div>
+            <div className="mission-launch">
+              <div className="mission-title"><div><span className="section-kicker">NEW MISSION</span><h2>Run an agentic accessibility audit</h2><p>Scans the website and analyses up to three priority violations with Gemini.</p></div><span className="live-pill"><i></i> Tool-connected workflow</span></div>
+              <form className="mission-form" onSubmit={runAgentMission}>
+                <div className="url-input"><Globe size={18}/><input value={missionUrl} onChange={e=>setMissionUrl(e.target.value)} placeholder="https://your-website.com" aria-label="Website URL for agent mission" type="url" required/></div>
+                <button className="primary-button" disabled={missionRunning}>{missionRunning ? <><Clock size={16}/> Mission running</> : <><Sparkles size={16}/> Launch mission</>}</button>
+              </form>
+              <div className="mission-footnote"><ShieldCheck size={14}/> No external website is modified. Repair actions require human approval on uploaded project copies.</div>
+            </div>
+            <div className="agent-roster">
+              <div className="roster-heading"><div><span className="section-kicker">SPECIALISED AGENTS</span><h2>One coordinated team</h2></div><span>5 workflow roles</span></div>
+              <div className="agent-grid">
+                {[
+                  ["01","Discovery Agent","Loads the target page and gathers browser evidence",Globe,"PLAYWRIGHT"],
+                  ["02","Audit Agent","Runs axe-core rules and structures violation findings",ScanSearch,"AXE-CORE"],
+                  ["03","Reasoning Agent","Investigates root causes and WCAG mapping with Gemini",BrainCircuit,"GEMINI"],
+                  ["04","Repair Planner","Prioritises safe fixes and prepares human-review actions",Code2,"POLICY-GUIDED"],
+                  ["05","Validation Agent","Uses a follow-up scan to check repaired project outcomes",ShieldCheck,"RESCAN"]
+                ].map(([num,title,desc,Icon,tag])=><article className="agent-card" key={num}><div className="agent-top"><span>{num}</span><Icon size={23}/></div><h3>{title}</h3><p>{desc}</p><span className="agent-status">{tag}</span></article>)}
+              </div>
+            </div>
+            {missionSteps.length > 0 && (
+              <div className="mission-timeline">
+                <div className="roster-heading">
+                  <div>
+                    <span className="section-kicker">LIVE EXECUTION TRACE</span>
+                    <h2>Mission activity</h2>
+                  </div>
+                  <span className={missionRunning ? "live-pill" : "complete-pill"}>
+                    {missionRunning ? "Running" : "Execution log"}
+                  </span>
+                </div>
 
+                <div className="timeline-list">
+                  {missionSteps.map((step) => (
+                    <div className="timeline-item" key={step.name}>
+                      <div className={`timeline-node ${step.status}`}>
+                        <CheckCircle2 size={15} />
+                      </div>
+                      <div className="timeline-copy">
+                        <strong>{step.name}</strong>
+                        <p>{step.detail}</p>
+                      </div>
+                      <span className={`timeline-status ${step.status}`}>
+                        {step.status === "running"
+                          ? "IN PROGRESS"
+                          : step.status === "error"
+                            ? "ERROR"
+                            : step.status === "pending"
+                              ? "NEXT STEP"
+                              : "COMPLETED"}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {missionSummary && (
+                  <div className="mission-result">
+                    <strong>Mission completed</strong>
+                    <span>
+                      {missionSummary.analysed} priority findings analysed ·{" "}
+                      {missionSummary.scan.summary?.violations ?? 0} violation types found
+                    </span>
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={() => setActiveTab("scan")}
+                    >
+                      Open full scan results <ArrowRight size={15} />
+                    </button>
+                  </div>
+                )}
+
+                {missionAnalyses.length > 0 && (
+                  <div className="mission-findings">
+                    <div className="roster-heading">
+                      <div>
+                        <span className="section-kicker">GEMINI REASONING OUTPUT</span>
+                        <h2>Priority repair intelligence</h2>
+                      </div>
+                      <span>{missionAnalyses.length} analysed</span>
+                    </div>
+
+                    {missionAnalyses.map(({ violation, analysis }) => (
+                      <article className="mission-finding" key={violation.id}>
+                        <div className="mission-finding-head">
+                          <strong>{violation.help || violation.id}</strong>
+                          <span className={`impact-pill ${(violation.impact || "moderate").toLowerCase()}`}>
+                            {violation.impact || "Review"}
+                          </span>
+                        </div>
+                        <p><b>Root cause:</b> {analysis.root_cause}</p>
+                        <p><b>WCAG:</b> {analysis.wcag_reference || "Not confidently identified"}</p>
+                        <p><b>Recommended action:</b> {analysis.recommended_fix}</p>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </section>
         )}
 
@@ -1428,13 +1573,13 @@ function App() {
               ) : (
                 <div style={{ overflowX: "auto" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left" }}>
-                    <thead><tr><th>Date</th><th>File</th><th>Issue</th><th>Before → After</th><th>Status</th></tr></thead>
+                    <thead><tr><th>Date</th><th>File</th><th>Issue</th><th>Before â†’ After</th><th>Status</th></tr></thead>
                     <tbody>{projectHistory.map(item => (
                       <tr key={item.id}>
                         <td>{new Date(item.date).toLocaleString()}</td>
                         <td>{item.file}</td>
                         <td>{item.issueId}</td>
-                        <td>{item.beforeIssueCount} → {item.afterIssueCount}</td>
+                        <td>{item.beforeIssueCount} â†’ {item.afterIssueCount}</td>
                         <td>{item.status}</td>
                       </tr>
                     ))}</tbody>
@@ -1447,7 +1592,7 @@ function App() {
               <h3>Website scan history</h3>
               {scanHistory.length === 0 ? <p>No website scans recorded in this browser session yet.</p> : (
                 <ul>{scanHistory.map((item, index) => (
-                  <li key={`${item.url}-${index}`}>{item.url} — {item.summary?.violations ?? "N/A"} violations, score {item.summary?.score ?? "N/A"}</li>
+                  <li key={`${item.url}-${index}`}>{item.url} â€” {item.summary?.violations ?? "N/A"} violations, score {item.summary?.score ?? "N/A"}</li>
                 ))}</ul>
               )}
             </div>
@@ -1474,7 +1619,7 @@ function App() {
         </p>
 
         <span>
-          © 2026 AccessAble AI · Accessibility engineering platform
+          Â© 2026 AccessAble AI Â· Accessibility engineering platform
         </span>
 
       </footer>
@@ -1484,3 +1629,4 @@ function App() {
 }
 
 export default App;
+
