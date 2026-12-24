@@ -65,7 +65,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
-        "http://127.0.0.1:5173"
+        "http://127.0.0.1:5173",
+        "https://access-able-ai-nu.vercel.app"
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -92,9 +93,9 @@ UPLOAD_ROOT.mkdir(
 UPLOADED_PROJECTS = {}
 REPAIRED_PROJECTS = {}
 
-MAX_UPLOAD_SIZE = 10 * 1024 * 1024
-MAX_EXTRACTED_SIZE = 25 * 1024 * 1024
-MAX_PROJECT_FILES = 500
+MAX_UPLOAD_SIZE = 25 * 1024 * 1024
+MAX_EXTRACTED_SIZE = 100 * 1024 * 1024
+MAX_PROJECT_FILES = 1000
 
 ALLOWED_EXTENSIONS = {
     ".html",
@@ -255,7 +256,7 @@ async def upload_project(
     if len(contents) > MAX_UPLOAD_SIZE:
         raise HTTPException(
             status_code=413,
-            detail="ZIP file must be smaller than 10 MB."
+            detail="ZIP file must be smaller than 25 MB."
         )
 
     if not zipfile.is_zipfile(
@@ -297,7 +298,6 @@ async def upload_project(
                 if entry.is_dir():
                     continue
 
-                # Reject Windows and Unix path tricks.
                 if "\\" in entry.filename:
                     raise HTTPException(
                         status_code=400,
@@ -319,7 +319,6 @@ async def upload_project(
                         detail="ZIP contains an unsafe file path."
                     )
 
-                # Reject symbolic links.
                 file_mode = entry.external_attr >> 16
 
                 if stat.S_ISLNK(file_mode):
@@ -328,14 +327,12 @@ async def upload_project(
                         detail="ZIP contains an unsupported symbolic link."
                     )
 
-                # Ignore dependency and generated folders.
                 if any(
                     part in IGNORED_DIRECTORIES
                     for part in relative_path.parts
                 ):
                     continue
 
-                # Accept only website source files.
                 if (
                     relative_path.suffix.lower()
                     not in ALLOWED_EXTENSIONS
@@ -353,14 +350,13 @@ async def upload_project(
                 if total_size > MAX_EXTRACTED_SIZE:
                     raise HTTPException(
                         status_code=413,
-                        detail="Extracted project exceeds 25 MB."
+                        detail="Extracted project exceeds 100 MB."
                     )
 
                 destination = project_dir.joinpath(
                     *relative_path.parts
                 )
 
-                # Ensure destination stays inside project directory.
                 if not destination.resolve().is_relative_to(
                     project_dir.resolve()
                 ):
