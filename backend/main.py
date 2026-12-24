@@ -72,13 +72,7 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
-AXE_PATH = (
-    PROJECT_ROOT
-    / "frontend"
-    / "node_modules"
-    / "axe-core"
-    / "axe.min.js"
-)
+AXE_PATH = BASE_DIR / "axe.min.js"
 
 
 # --------------------------------------------------
