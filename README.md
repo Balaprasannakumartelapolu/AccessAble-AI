@@ -9,11 +9,7 @@
 
 **AccessAble AI** is a web-based accessibility auditing tool that helps developers identify common website accessibility problems, understand why they occur, and work through potential fixes. It combines automated browser-based testing with AI-assisted explanations and a human-reviewed repair workflow.
 
-> **Live application:** https://access-able-ai-nu.vercel.app/  
-> **Backend API:** https://accessable-ai-backend.onrender.com  
-> **Interactive API documentation:** https://accessable-ai-backend.onrender.com/docs  
-> **Source code:** https://github.com/Balaprasannakumartelapolu/AccessAble-AI
-
+> **Live application:** https://access-able-ai-nu.vercel.app/   
 ---
 
 ## 1. The Problem
