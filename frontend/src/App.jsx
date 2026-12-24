@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import "./App.css";
 
+const API_BASE_URL = import.meta.env.VITE_API_URL || API_BASE_URL + "";
+
 function App() {
   const [activeTab, setActiveTab] = useState("home");
   const [dark, setDark] = useState(false);
@@ -66,7 +68,7 @@ function App() {
     setVerificationResult(null);
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/scan", {
+      const response = await fetch(API_BASE_URL + "/api/scan", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -124,7 +126,7 @@ function App() {
       const formData = new FormData();
       formData.append("file", projectFile);
 
-      const response = await fetch("http://127.0.0.1:8000/api/project/upload", {
+      const response = await fetch(API_BASE_URL + "/api/project/upload", {
         method: "POST",
         body: formData
       });
@@ -159,7 +161,7 @@ function App() {
     setProjectRepairMessage("");
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/project/scan", {
+      const response = await fetch(API_BASE_URL + "/api/project/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: projectResult.project_id })
@@ -187,7 +189,7 @@ function App() {
       ? "Preparing your repaired project ZIP..."
       : "Preparing your uploaded project ZIP. Apply a repair first to download a repaired copy.");
 
-    const downloadUrl = `http://127.0.0.1:8000/api/project/download/${encodeURIComponent(projectResult.project_id)}`;
+    const downloadUrl = `${API_BASE_URL}/api/project/download/${encodeURIComponent(projectResult.project_id)}`;
     window.location.assign(downloadUrl);
 
     window.setTimeout(() => setDownloadingRepairedProject(false), 2500);
@@ -211,7 +213,7 @@ function App() {
     replacement = replacement.replace(/^```(?:html|jsx|tsx|xml)?\s*/i, "").replace(/\s*```$/, "");
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/project/repair", {
+      const response = await fetch(API_BASE_URL + "/api/project/repair", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -229,7 +231,7 @@ function App() {
       if (!data.changed) throw new Error("The backend did not confirm a real source-code change.");
 
       setProjectRepairMessage(data.message);
-      const validationResponse = await fetch("http://127.0.0.1:8000/api/project/validate", {
+      const validationResponse = await fetch(API_BASE_URL + "/api/project/validate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ project_id: projectResult.project_id })
@@ -271,7 +273,7 @@ function App() {
     }));
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/analyze", {
+      const response = await fetch(API_BASE_URL + "/api/analyze", {
         method: "POST",
         headers: {
           "Content-Type": "application/json"
@@ -373,7 +375,7 @@ function App() {
     setVerificationResult(null);
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/api/scan", {
+      const response = await fetch(API_BASE_URL + "/api/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url: scanResult.url })
