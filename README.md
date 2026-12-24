@@ -313,17 +313,7 @@ Potential next steps include:
 - Persistent user projects, reports, and audit history.
 - More extensive regression testing and accessibility reporting.
 
-## 12. Team
-
-Add the project contributors' names and roles here.
-
-| Contributor | Role / Contribution |
-|---|---|
-| Add team member name | Add contribution |
-| Add team member name | Add contribution |
-| Add team member name | Add contribution |
-
-## 13. Acknowledgements
+## 12. Acknowledgements
 
 - [axe-core](https://github.com/dequelabs/axe-core) for automated accessibility testing.
 - [Playwright](https://playwright.dev/) for browser automation.
