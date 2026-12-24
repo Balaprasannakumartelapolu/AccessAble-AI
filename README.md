@@ -1,4 +1,4 @@
-# AccessAble AI ♿
+# AccessAble AI 
 
 ### AI-Powered Autonomous Website Accessibility Detection and Repair Agent
 
@@ -16,7 +16,7 @@ The platform scans websites and uploaded HTML projects, detects accessibility pr
 - **Repair Validation:** Rescans repaired files to check whether identified issues have been resolved.
 - **Downloadable Reports:** Download repaired project files and accessibility results.
 
-## 🛠️ Technology Stack
+##  Technology Stack
 
 | Component | Technology |
 |---|---|
@@ -27,7 +27,7 @@ The platform scans websites and uploaded HTML projects, detects accessibility pr
 | AI Analysis | Google Gemini |
 | API Communication | REST API |
 
-## 🏗️ System Architecture
+##  System Architecture
 
 1. User enters a website URL or uploads an HTML project ZIP.
 2. The frontend sends the input to the backend.
@@ -39,7 +39,7 @@ The platform scans websites and uploaded HTML projects, detects accessibility pr
 8. The repaired project is validated through another scan.
 9. The user can download the repaired files and view the results.
 
-## 📂 Project Structure
+##  Project Structure
 
 ```text
 AccessAbleAI/
@@ -154,7 +154,7 @@ Open the application:
 http://localhost:5173
 ```
 
-## 🔍 Accessibility Issues Addressed
+##  Accessibility Issues Addressed
 
 The platform can help identify issues such as:
 
@@ -165,7 +165,7 @@ The platform can help identify issues such as:
 - Missing document language attributes.
 - Other accessibility violations detected by axe-core.
 
-## 🎯 Project Objectives
+##  Project Objectives
 
 - Improve website accessibility through automated detection.
 - Reduce manual effort in identifying accessibility issues.
@@ -173,7 +173,7 @@ The platform can help identify issues such as:
 - Provide a human-reviewed repair workflow.
 - Validate changes through automated rescanning.
 
-## ⚠️ Limitations
+##  Limitations
 
 - Automated scanning cannot detect every accessibility issue.
 - Static project scanning focuses on supported HTML checks.
@@ -181,7 +181,7 @@ The platform can help identify issues such as:
 - A successful scan does not guarantee complete WCAG compliance.
 - Some issues require manual testing with assistive technologies.
 
-## 🔮 Future Enhancements
+##  Future Enhancements
 
 - Support for additional project file types.
 - More comprehensive WCAG accessibility testing.
@@ -189,7 +189,7 @@ The platform can help identify issues such as:
 - Browser extension integration.
 - Detailed accessibility analytics and historical reports.
 
-## 👨‍💻 Project
+##  Project
 
 **AccessAble AI – Autonomous Website Accessibility Detection and Repair Agent**
 
