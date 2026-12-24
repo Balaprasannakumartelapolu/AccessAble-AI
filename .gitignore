@@ -1,0 +1,28 @@
+# Environment secrets
+.env
+**/.env
+
+# Python environments
+.venv/
+**/.venv/
+
+# Node dependencies
+node_modules/
+**/node_modules/
+
+# Python cache
+__pycache__/
+**/__pycache__/
+*.pyc
+
+# Build files
+dist/
+dist-ssr/
+
+# Logs
+*.log
+
+# Editor files
+.vscode/
+.idea/
+.DS_Store
