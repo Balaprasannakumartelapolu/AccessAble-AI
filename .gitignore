@@ -1,28 +1,40 @@
-# Environment secrets
-.env
-**/.env
 
-# Python environments
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+
+# Python virtual environments
 .venv/
+venv/
 **/.venv/
+**/venv/
+
+# Python cache
+__pycache__/
+**/__pycache__/
+*.py[cod]
 
 # Node dependencies
 node_modules/
 **/node_modules/
 
-# Python cache
-__pycache__/
-**/__pycache__/
-*.pyc
-
-# Build files
+# Build outputs
 dist/
 dist-ssr/
+build/
+coverage/
+
+# Git and editor files
+.vscode/
+.idea/
+.DS_Store
 
 # Logs
 *.log
 
-# Editor files
-.vscode/
-.idea/
-.DS_Store
+# Temporary files
+*.tmp
+*.bak
